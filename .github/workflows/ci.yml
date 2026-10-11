@@ -11,8 +11,8 @@ jobs:
           path: idea-pipeline
       - uses: actions/checkout@v4
         with:
-          repository: nomi-ai/workflow
-          ref: 30362851ee76541127dfe4b229161c972e013259
+          repository: miracleStone/workflow
+          ref: c3b0dcf4c67b76e654c765f3903fd547bdf6e99b
           path: workflow
           token: ${{ secrets.NOMI_AI_READ_TOKEN || github.token }}
           persist-credentials: false

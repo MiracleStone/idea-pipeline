@@ -1,6 +1,6 @@
 # @nomi-ai/idea-pipeline
 
-Standalone source repository. See [integration and configuration](docs/architecture/standalone.md).
+Private source repository: [miracleStone/idea-pipeline](https://github.com/miracleStone/idea-pipeline). Its workflow dependency is hosted at [miracleStone/workflow](https://github.com/miracleStone/workflow). npm names remain `@nomi-ai/idea-pipeline` and `@nomi-ai/workflow`; consumer source paths remain `vendor/nomi-ai/idea-pipeline` and `vendor/nomi-ai/workflow`. See [integration and configuration](docs/architecture/standalone.md).
 
 ## Daily remote-cli workflows
 

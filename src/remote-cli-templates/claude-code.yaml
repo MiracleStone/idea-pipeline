@@ -1,0 +1,18 @@
+type: remote-cli
+name: claude-code
+version: "1"
+description: Run Claude Code once with a template-defined command and stdin prompt.
+input:
+  type: object
+  required: [prompt]
+  additionalProperties: false
+  properties:
+    prompt: {type: string, minLength: 1, maxLength: 8388608}
+    modelArgs:
+      type: array
+      items: {type: string, maxLength: 1024}
+inputs:
+  command: {value: claude}
+  args: {value: [--print, --output-format, stream-json, --verbose, --no-session-persistence, --permission-mode, dontAsk, --tools, "Read,Edit,Write,Bash,Glob,Grep", --allowedTools, "Read,Edit,Write,Bash,Glob,Grep"]}
+  extraArgs: {input: modelArgs, fallback: []}
+  stdin: {input: prompt}

@@ -1,0 +1,20 @@
+name: idea-pipeline-start
+description: Claim one executable plan before the current agent starts implementation.
+nodes:
+  - name: assert-plan
+    brief: Confirm the selected idea is an executable plan
+    icon_hint: validate
+    type: code
+    function: assertPlan
+  - name: claim-in-progress
+    brief: Move the idea state to in-progress before implementation
+    icon_hint: apply
+    type: code
+    function: claimInProgress
+    depends_on: [assert-plan]
+  - name: prepare-worktree
+    brief: Create a Git worktree or return a branch-only handoff from the claimed state
+    icon_hint: setup
+    type: code
+    function: prepareWorktree
+    depends_on: [claim-in-progress]

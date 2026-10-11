@@ -1,0 +1,20 @@
+name: idea-pipeline-done
+description: Review and promote one completed pull request into ideas/done.
+nodes:
+  - name: assert-pr-ready
+    brief: Confirm the idea and pull request are ready for finalization
+    icon_hint: validate
+    type: code
+    function: assertPrReady
+  - name: review
+    brief: Review the implementation against the idea
+    icon_hint: validate
+    type: code
+    function: review
+    depends_on: [assert-pr-ready]
+  - name: promote-done
+    brief: Merge and promote the idea to done
+    icon_hint: finalize
+    type: code
+    function: promoteDone
+    depends_on: [review]

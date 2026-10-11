@@ -1,0 +1,33 @@
+name: idea-pipeline-dispatch
+description: Execute one plan in an isolated worktree and open its pull request.
+nodes:
+  - name: assert-plan
+    brief: Confirm the selected idea is an executable plan
+    icon_hint: validate
+    type: code
+    function: assertPlan
+  - name: prepare-worktree
+    brief: Claim the plan as in-progress, then prepare its isolated worktree
+    icon_hint: setup
+    type: code
+    function: prepareWorktree
+    depends_on: [assert-plan]
+  - name: execute-agent
+    brief: Execute the selected implementation agent
+    icon_hint: llm
+    type: code
+    function: executeAgent
+    depends_on: [prepare-worktree]
+  - name: validate-and-repair
+    brief: Run the bounded validation and agent repair loop atomically
+    icon_hint: validate
+    type: code
+    function: validateAndRepair
+    depends_on: [execute-agent]
+    max_attempts: 3
+  - name: commit-push-pr
+    brief: Commit the completed work, push it, and open a pull request
+    icon_hint: finalize
+    type: code
+    function: commitPushPr
+    depends_on: [validate-and-repair]

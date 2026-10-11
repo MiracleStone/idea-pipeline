@@ -1,0 +1,20 @@
+name: idea-pipeline-elevate
+description: Refine one existing spark into an executable plan.
+nodes:
+  - name: assert-spark
+    brief: Confirm the selected idea is a spark
+    icon_hint: validate
+    type: code
+    function: assertSpark
+  - name: refine
+    brief: Refine the spark into an executable plan
+    icon_hint: llm
+    type: code
+    function: refine
+    depends_on: [assert-spark]
+  - name: write-back
+    brief: Verify the plan was written in place
+    icon_hint: apply
+    type: code
+    function: writeBack
+    depends_on: [refine]

@@ -1,0 +1,14 @@
+name: idea-pipeline-author
+description: Capture one new spark without dispatching it.
+nodes:
+  - name: author
+    brief: Draft one idea as a spark
+    icon_hint: llm
+    type: code
+    function: author
+  - name: write-idea
+    brief: Verify the spark was written to ideas/open
+    icon_hint: apply
+    type: code
+    function: writeIdea
+    depends_on: [author]

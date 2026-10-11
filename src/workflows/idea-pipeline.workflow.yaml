@@ -1,0 +1,42 @@
+name: idea-pipeline
+description: Documentation graph for the five independently executable stages.
+nodes:
+  - name: author
+    brief: Capture a spark
+    icon_hint: llm
+    type: sub-workflow
+    subworkflow:
+      source: named
+      name: idea-pipeline-author
+  - name: elevate
+    brief: Elevate a spark to a plan
+    icon_hint: llm
+    type: sub-workflow
+    subworkflow:
+      source: named
+      name: idea-pipeline-elevate
+    depends_on: [author]
+  - name: dispatch
+    brief: Dispatch a plan into a pull request
+    icon_hint: apply
+    type: sub-workflow
+    subworkflow:
+      source: named
+      name: idea-pipeline-dispatch
+    depends_on: [elevate]
+  - name: start
+    brief: Claim a plan for current-agent implementation
+    icon_hint: apply
+    type: sub-workflow
+    subworkflow:
+      source: named
+      name: idea-pipeline-start
+    depends_on: [elevate]
+  - name: done
+    brief: Promote a reviewed pull request to done
+    icon_hint: finalize
+    type: sub-workflow
+    subworkflow:
+      source: named
+      name: idea-pipeline-done
+    depends_on: [dispatch]

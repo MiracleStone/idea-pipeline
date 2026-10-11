@@ -1,0 +1,41 @@
+name: CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: idea-pipeline
+      - uses: actions/checkout@v4
+        with:
+          repository: nomi-ai/workflow
+          ref: 30362851ee76541127dfe4b229161c972e013259
+          path: workflow
+          token: ${{ secrets.NOMI_AI_READ_TOKEN || github.token }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+        working-directory: workflow
+      - run: npm run build
+        working-directory: workflow
+      - run: npm ci --ignore-scripts
+        working-directory: idea-pipeline
+      - run: npm run build
+        working-directory: idea-pipeline
+      - run: npm run test:consumer
+        working-directory: idea-pipeline
+      - run: npm run typecheck
+        working-directory: idea-pipeline
+      - run: npm run validate:workflows
+        working-directory: idea-pipeline
+      - run: npm run test:release
+        working-directory: idea-pipeline
+        env:
+          CI: 'true'
+      - run: npm pack --dry-run
+        working-directory: idea-pipeline

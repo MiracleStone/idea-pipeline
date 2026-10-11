@@ -1,0 +1,71 @@
+{
+  "name": "@nomi-ai/idea-pipeline",
+  "version": "0.1.0",
+  "type": "commonjs",
+  "files": [
+    "bin",
+    "dist",
+    "docs/remote-agent-setup.md",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "bin": {
+    "idea-pipeline": "bin/idea-pipeline.cjs"
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./runners": {
+      "import": {
+        "types": "./dist/runners.d.mts",
+        "default": "./dist/runners.mjs"
+      },
+      "require": {
+        "types": "./dist/runners.d.ts",
+        "default": "./dist/runners.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsup --config tsup.config.cjs && node scripts/copy-assets.cjs",
+    "test": "node scripts/run-tests.cjs --fast",
+    "test:release": "node scripts/run-tests.cjs --all",
+    "validate:workflows": "tsx src/validateStageWorkflows.ts",
+    "validate": "npm run typecheck && npm run build && npm run validate:workflows && npm run test:consumer && npm run test:syntax && npm test",
+    "pack:check": "npm pack --dry-run",
+    "test:fast": "node scripts/run-tests.cjs --fast",
+    "typecheck": "tsc --noEmit",
+    "test:syntax": "node scripts/run-tests.cjs --syntax",
+    "test:consumer": "node scripts/check-consumer.cjs"
+  },
+  "dependencies": {
+    "yaml": "^2.8.4",
+    "@nomi-ai/workflow": "^0.1.0",
+    "typescript": "~6.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "tsup": "^8.5.0",
+    "esbuild": "^0.25.0"
+  },
+  "peerDependencies": {
+    "@nomi/agent-link": "*"
+  },
+  "peerDependenciesMeta": {
+    "@nomi/agent-link": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

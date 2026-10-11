@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.tgz
+.work-lock/
+.test-results.log
+.consumer-fixture/
+.paired-results.log
+.pack-check.log

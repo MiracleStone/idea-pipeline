@@ -6,3 +6,4 @@ dist/
 .consumer-fixture/
 .paired-results.log
 .pack-check.log
+test-results/

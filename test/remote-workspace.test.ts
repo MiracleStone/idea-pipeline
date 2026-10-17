@@ -42,6 +42,24 @@ function poisoned(baseline: WorkspaceSnapshot, relative: string): WorkspaceSnaps
   return { ...baseline, files: [{ ...baseline.files[0]!, path: relative }] };
 }
 
+test('changed-files conflict scope delivers disjoint parallel edits while preserving same-file conflicts', (t) => {
+  const { source, remote, root } = fixture(t);
+  write(source, 'a.txt', 'a before'); write(source, 'b.txt', 'b before');
+  const baseline = captureWorkspace(source);
+  materializeWorkspace(remote, baseline);
+  const sibling = path.join(root, 'sibling'); materializeWorkspace(sibling, baseline);
+  write(remote, 'a.txt', 'a after'); write(sibling, 'b.txt', 'b after');
+  const first = diffWorkspace(remote, baseline), second = diffWorkspace(sibling, baseline);
+  applyWorkspaceChanges(source, baseline, first, { conflictScope: 'changed-files' });
+  assert.throws(() => applyWorkspaceChanges(source, baseline, second), /baseline changed: a.txt/);
+  applyWorkspaceChanges(source, baseline, second, { conflictScope: 'changed-files' });
+  assert.equal(fs.readFileSync(path.join(source, 'a.txt'), 'utf8'), 'a after');
+  assert.equal(fs.readFileSync(path.join(source, 'b.txt'), 'utf8'), 'b after');
+  assert.doesNotThrow(() => applyWorkspaceChanges(source, baseline, [], { conflictScope: 'changed-files' }));
+  assert.throws(() => applyWorkspaceChanges(source, baseline, first, { conflictScope: 'changed-files' }), /baseline changed: a.txt/);
+  assert.throws(() => applyWorkspaceChanges(source, baseline, [null as never], { conflictScope: 'changed-files' }), /Invalid workspace change/);
+});
+
 test('captures Git working bytes, untracked source and summary while excluding ignores, credentials and caches', (t) => {
   const { source } = fixture(t);
   git(source, 'init');

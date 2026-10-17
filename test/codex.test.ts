@@ -4,6 +4,10 @@ import { describe, it } from 'node:test';
 import { buildCodexArgs } from '../src/adapters/codex';
 
 describe('codex adapter', () => {
+  it('enables coordinator access only for an explicitly coordinated invocation', () => {
+    assert.equal(buildCodexArgs({ repoRoot: '/snapshot' }).includes('sandbox_workspace_write.network_access=true'), false);
+    assert.equal(buildCodexArgs({ repoRoot: '/snapshot', env: { NOMI_AGENT_COORDINATION: '1' } }).includes('sandbox_workspace_write.network_access=true'), true);
+  });
   it('runs non-interactively in the worktree and reads the prompt from stdin', () => {
     assert.deepEqual(buildCodexArgs({ repoRoot: 'C:\\repo\\worktree' }), [
       'exec',

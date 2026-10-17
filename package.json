@@ -6,6 +6,7 @@
     "bin",
     "dist",
     "docs/remote-agent-setup.md",
+    "docs/workflow-mini-app.md",
     "README.md"
   ],
   "main": "./dist/index.js",
@@ -47,15 +48,16 @@
     "test:consumer": "node scripts/check-consumer.cjs"
   },
   "dependencies": {
-    "yaml": "^2.8.4",
     "@nomi-ai/workflow": "^0.1.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "yaml": "^2.8.4"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "tsx": "^4.19.0",
+    "esbuild": "^0.25.0",
+    "jsdom": "20.0.3",
     "tsup": "^8.5.0",
-    "esbuild": "^0.25.0"
+    "tsx": "^4.19.0"
   },
   "peerDependencies": {
     "@nomi/agent-link": "*"

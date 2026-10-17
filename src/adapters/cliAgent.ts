@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { captureAgentOutput } from './outputCapture';
 import { StringDecoder } from 'node:string_decoder';
 
 import { isCodeAgentId, validateAgentSelection, type AgentAdapter, type CodeAgentId } from '../agentAdapter';
@@ -66,6 +67,7 @@ export function createCliAgentAdapter(id: CodeAgentId, definition: CliAgentDefin
     input.log(`[${id}] starting CLI (success contract: exit-code)`);
     const child = spawn(launch.command, args, { ...agentProcessSpawnOptions(), cwd: input.repoRoot,
       env: { ...process.env, ...input.env, NO_COLOR: '1', FORCE_COLOR: '0' }, shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
+    const capture = captureAgentOutput(child, input.onOutput);
     const observe = (stream: NodeJS.ReadableStream | null, label: string) => {
       const decoder = new StringDecoder('utf8');
       let pending = '';
@@ -88,7 +90,7 @@ export function createCliAgentAdapter(id: CodeAgentId, definition: CliAgentDefin
     const control = controlAgentProcess(child, { signal: input.signal, timeoutMs: input.timeoutMs,
       onStop: reason => input.log(`[${id}] ${reason}; stopping CLI process tree`) });
     const exit = await control.closed;
-    const error = exit.terminationError ?? exit.spawnError ?? stdinError;
+    const error = capture.error ?? exit.terminationError ?? exit.spawnError ?? stdinError;
     const ok = exit.exitCode === 0 && !exit.stopReason && !error;
     return { ok, exitCode: exit.exitCode, durationMs: Date.now() - started,
       summary: error ? `${id} failed: ${error.message}` : `${id} ${exit.stopReason ?? `exited with code ${exit.exitCode}`}`,

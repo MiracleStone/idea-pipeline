@@ -2,6 +2,260 @@
 
 Private source repository: [miracleStone/idea-pipeline](https://github.com/miracleStone/idea-pipeline). Its workflow dependency is hosted at [miracleStone/workflow](https://github.com/miracleStone/workflow). npm names remain `@nomi-ai/idea-pipeline` and `@nomi-ai/workflow`; consumer source paths remain `vendor/nomi-ai/idea-pipeline` and `vendor/nomi-ai/workflow`. See [integration and configuration](docs/architecture/standalone.md).
 
+## Autonomous goal orchestration
+
+Give the pipeline a goal and operator-owned agent profiles. It asks the planner
+to inspect the repository, decompose the work, identify parallel tasks and write
+a workflow plus its rationale. The validated workflow and compiled plan are
+saved before execution. The same command then runs the dependency graph and its
+final verification task:
+
+```bash
+idea-pipeline goal run --goal-file goal.txt --config goal-config.json --store-root F:/PipelineState/goals --run-id feature-001
+```
+
+Use `--plan-only` to save a reviewable plan without starting workers. Continue
+that saved plan with `--resume` and the same goal, configuration, store and run ID:
+
+```bash
+idea-pipeline goal run --goal-file goal.txt --config goal-config.json --store-root F:/PipelineState/goals --run-id feature-001 --plan-only
+idea-pipeline goal run --goal-file goal.txt --config goal-config.json --store-root F:/PipelineState/goals --run-id feature-001 --resume
+```
+
+Keep `storeRoot` outside the repository. It owns plans, isolated task snapshots,
+coordination state and execution evidence. Resume reuses the saved plan and
+completed nodes. It also checks a fingerprint of the selected repository content;
+changing the goal, operator configuration or that content requires a new run ID.
+Editing the saved workflow does not replace its locked compiled source. Task
+snapshots and reports remain available in the store for inspection.
+
+Add `--workflow-need-approval` to stop after a validated source is available and
+wait for the user's explicit approval in the console's **Workflow source** view:
+
+```bash
+idea-pipeline goal run --goal-file goal.txt --config goal-config.json --store-root F:/PipelineState/goals --run-id feature-review --workflow-need-approval
+```
+
+The source view displays the complete YAML and supports editing, saving and
+exporting a reusable file. Saving first validates the DAG, capability profiles,
+write scopes and final verification contract, then compiles an immutable source
+revision. Approval binds that exact source and compiled plan. Saving another
+revision clears its approval, so the user must approve the updated source before
+workers start. This requirement persists on `--resume`, even when the approval
+flag is omitted. Once execution claims a revision, its source is frozen; export
+another reusable version for a subsequent run instead of editing the running
+plan. Directly editing a materialized store file does not alter the compiled
+source; use the source view to save a validated revision.
+
+Reuse one or more operator-selected YAML files with repeatable `--reuse-workflow`
+options. The existing source is compiled directly, without calling the planning
+model to rewrite it:
+
+```bash
+idea-pipeline goal run --goal-file goal.txt --config goal-config.json --store-root F:/PipelineState/goals --run-id feature-reuse-001 --reuse-workflow workflows/implementation.yaml --workflow-need-approval
+idea-pipeline goal run --goal-file goal.txt --config goal-config.json --store-root F:/PipelineState/goals --run-id feature-reuse-002 --reuse-workflow workflows/backend.yaml --reuse-workflow workflows/frontend.yaml
+```
+
+Every selected file participates in execution. Multiple files are combined into
+a flat DAG with namespaced task names and local result bindings. Their internal
+dependencies remain intact. Disjoint write scopes permit concurrent execution;
+cross-file overlapping writes are ordered, including the earlier workflow's
+acceptance check before a later writer can replace its artifacts. The original
+read-only verifiers become ordinary checks under the configured verifier profile;
+one final `goal-verify` task checks the combined result after all checks complete.
+The composed workflow must pass the same operator grants and validation rules as
+a freshly planned workflow.
+
+Each reused CLI run asks the configured planning agent to review the execution
+evidence and propose a revised workflow, after workers have reached a terminal
+state. This review uses the same trusted planner selection and planning timeout;
+it cannot expand operator grants. An unavailable review agent records its error
+alongside the execution evidence without replacing the current reusable version.
+The programmatic runner also accepts a `reviewPlanner` hook; when omitted, its
+deterministic review can apply the safe dependency simplification below.
+
+Each reused run writes a retrospective from its committed events, task outcomes,
+durations, retries, observed concurrency and final verification state, including
+failed and cancelled runs. A safe optimization can remove only transitive
+redundant dependency edges while preserving the complete ancestor relationship;
+it does not remove required ordering merely because write scopes are disjoint.
+Validated candidates are saved as separate immutable workflow versions alongside
+their reviews, and the original operator files remain unchanged. A persistent
+latest revision is selected on the next reuse with the same file selection and
+operator configuration; changing a source file invalidates that selection.
+Candidates are explicitly marked as not yet verified by execution and do not
+claim a measured performance improvement. Approval, when requested, applies to
+each newly selected revision before it runs. The review and reuse implementation
+is maintained in [reuseWorkflow.ts](src/goal/reuseWorkflow.ts).
+
+The same console can be delivered as an inline MCP mini app in Codex chat
+history. [Mini app setup](docs/workflow-mini-app.md) describes the packaged
+`workflow mini-app` stdio entry, its fixed-run connection and MCP registration.
+The embedded view uses the same source editor, approval actions, agent output
+and readable traces as the browser console.
+
+For example, `goal-config.json` can select two Codex models and a Claude Code
+reviewer on the same execution host:
+
+```json
+{
+  "repoRoot": "F:/Projects/my-project",
+  "planner": { "agent": "codex", "model": "YOUR_PLANNER_MODEL" },
+  "agents": {
+    "implementation": { "agent": "codex", "model": "YOUR_IMPLEMENTATION_MODEL", "capacity": 2 },
+    "integration": { "agent": "codex", "model": "YOUR_INTEGRATION_MODEL", "capacity": 1 },
+    "review": { "agent": "claude-code", "model": "YOUR_REVIEW_MODEL", "capacity": 1 }
+  },
+  "verifier": "review",
+  "maxConcurrency": 3,
+  "allowedWritePaths": ["src", "test"],
+  "workspace": { "includePaths": ["src", "test", "package.json", "package-lock.json"], "maxBytes": 67108864 },
+  "constraints": ["Preserve the public API and run the relevant regression checks."]
+}
+```
+
+Replace the paths and model placeholders with selections configured and available
+in your local CLIs. `verifier` names one of the configured profiles. Include the
+files workers need for inspection and validation in `workspace.includePaths`;
+omit it to snapshot the repository subject to the snapshot exclusions. Writable
+paths are literal repository-relative file or directory scopes, not globs.
+Configuration validation and defaults are maintained in
+[configuration.ts](src/goal/configuration.ts).
+
+Independent tasks with disjoint write scopes can run concurrently, bounded by
+`maxConcurrency` and each profile's capacity. Tasks with overlapping write scopes
+must declare ordering dependencies. Workers receive isolated snapshots, and
+downstream tasks see applied upstream changes. Delivery checks the baseline file
+hashes for the files being delivered before applying changes, so conflicting edits
+to those files fail instead of being overwritten. Unrelated concurrent task
+changes do not prevent delivery. Ordinary remote workspace delivery retains its
+default check of all captured inputs. The scopes are checked collaboration boundaries;
+they are not an operating-system sandbox.
+
+The final read-only verifier depends on all tasks and must return an explicit
+verification report with `verified: true` and evidence after acceptance checks
+succeed. A successful agent process exit alone does not prove goal completion.
+The runner instructs workers not to commit or push and does not automatically
+commit or push their changes.
+
+Automatic reusable-workflow reviews preserve node contracts, including literal
+task instructions, coordination calls, per-attempt reports, acceptance checks,
+profiles and input bindings. They may clarify workflow descriptions, reorder
+displayed nodes and remove redundant dependencies while preserving ancestor
+sets. Contract-changing proposals remain review errors and do not advance the
+latest reusable revision; previously published revisions are checked against
+their executed-source provenance before reuse. Change task behavior through the
+source editor and explicitly approve that revision when approval is enabled.
+Every worker attempt owns an isolated workspace and its own reserved report.
+
+The packaged [agent-coordination skill](src/skills/agent-coordination/SKILL.md)
+and Node client are supplied explicitly in each worker prompt. Workers send
+messages, read their inbox and inspect task status through the central scheduler;
+messages do not replace workflow dependencies. This version uses a loopback HTTP
+scheduler and host-local agent resolution, so different local providers and
+models can collaborate, but goal workers do not use remote stage routing or run
+across machines. Ordinary remote workflows below retain their separate routing.
+Pi receives shell guidance and a Bash-ready client command with quoted native
+paths. Its `bash` tool uses Bash syntax on Windows too; an available `powershell`
+tool uses PowerShell syntax. Native Windows paths use forward slashes in the
+Bash command without guessing WSL drive mounts.
+Codex invocations with a coordination session enable workspace sandbox network
+access for that invocation so the client can reach the scheduler; this is a
+general network-access setting, not a loopback-only network policy. Ordinary
+Codex calls retain their existing configuration. See the invocation setup in
+[codex.ts](src/adapters/codex.ts).
+
+See [the architecture rationale](../../docs/architecture/autonomous-goal-orchestration.md)
+for ownership and execution tradeoffs.
+
+### Inspecting every node's agent output
+
+Goal workers retain a separate append-only output journal for every node,
+attempt and invocation. Codex, Claude Code, Pi, Copilot, OpenCode and registered
+CLI adapters capture their complete exposed UTF-8 stdout/stderr before the
+console log formatter shortens them. Journals also retain logs, progress,
+adapter results, raw task reports and produced-source manifests. Failed and
+cancelled attempts remain available; retries never replace the earlier output.
+
+Read the latest attempt from an existing goal store:
+
+```bash
+idea-pipeline goal output --store-root F:/PipelineState/goals --run-id feature-001 --node implement
+```
+
+The response lists each invocation's reference. Use `--ref <reference>` to
+select an earlier attempt and `--after <sequence> --limit <count>` to page through
+complete events. `hasMore` identifies unread records; `complete` separately
+indicates that capture has ended, not that the task succeeded. A task that never
+started has no output. Older runs without journals are marked as not recorded;
+previously shortened text cannot be reconstructed.
+
+The [node reader](src/observability/goalNodeOutput.ts) provides the same selection
+for a console and checks run/node/attempt ownership. Its source-artifact reader
+uses recorded manifests and hashes, not arbitrary filesystem paths. Output
+access does not require worker session credentials. A custom `AgentAdapter`
+must publish exposed stream chunks through `onOutput` to support full capture.
+Provider-internal content that a CLI does not emit is unavailable.
+
+### Workflow execution console
+
+Open the live read-only Web console for an existing goal or ordinary workflow:
+
+```bash
+idea-pipeline workflow view --store-root F:/PipelineState/goals --run-id feature-001
+# Equivalent entry for a goal run:
+idea-pipeline goal view --store-root F:/PipelineState/goals --run-id feature-001
+```
+
+The command prints a local URL and stays running until Ctrl+C. It uses an
+available loopback port by default; `--port <number>` selects a specific port.
+Run it alongside `goal run` or open it later to inspect retained records. Closing
+the console does not cancel the workflow.
+
+For goal runs, the console is available as soon as planning starts, before a
+validated workflow exists. The planning Agent has its own captured output and
+attempt selector, including planning failures and cancellation. When the plan
+is validated, its execution nodes appear and the planning output remains
+available. The planning stage is shown separately from the executable task
+graph and does not count as a worker task.
+
+The default Agent workspace streams the selected node's public thinking
+summaries, assistant text and compact tool activities. **Trace / 杞ㄨ抗** combines
+tool details, stdout/stderr, runtime logs, task reports and produced-file
+manifests. Tool cards link to their readable tool details. Each invocation remains
+independently selectable, including failed attempts and retries; switching
+views preserves the selected attempt. Expand a recorded artifact to read its
+hash-checked contents. The dependency graph, node lifecycle timeline and
+central-scheduler messages link back to the same node selection.
+
+Tool cards show the concrete file or program, execution state, command preview
+and a bounded summary of the actual output on separate lines. Click a card to
+open and focus that tool's Trace entry, including the complete command,
+arguments, exit code when recorded, and output. JSON-encoded output becomes an
+expandable field view; multiline text retains its real line breaks. Large and
+nested values remain fully available. Original events and transport data are
+retained verbatim in a separate, collapsed diagnostic section in Trace.
+
+Assistant text and public thinking render common Markdown, including bold,
+italic, inline code, code fences, headings, lists and quotes. Formatting updates
+as streamed syntax completes. Raw HTML and images remain literal, while explicit
+HTTP/HTTPS links open with isolated window access. Trace keeps the original
+Markdown and exact tool/log output for inspection.
+
+New output updates existing message and tool items. When reading earlier
+content, the console preserves the reading position and offers a jump to the
+latest output. Reconnection resumes from the last raw-event cursor. A stopped
+capture without a completion footer is explicitly marked incomplete. Ordinary
+workflow nodes without full journals show their existing lifecycle and result
+with a recording-gap notice. Lifecycle start times describe workflow nodes;
+they do not establish when an agent process acquired its execution resource.
+
+The viewer is bound to the startup run and store. Its access link carries a
+temporary viewer token; browser reads do not expose worker session credentials
+or permit task dispatch. The implementation lives in the
+[console service](src/console/server.ts), [run reader](src/console/readRun.ts)
+and [conversation projector](src/observability/conversationProjection.ts).
+
 ## Daily remote-cli workflows
 
 Run ordinary YAML workflows through the packaged entry point. It registers the
@@ -252,6 +506,13 @@ Use model IDs accepted by the selected installed CLI. CLI flags override idea
 frontmatter and preferences. Claude Code, Pi and custom CLIs do not inherit the
 Copilot/OpenCode model menu; when no model is selected, their CLI configuration
 provides the default. OpenCode still requires an explicit model.
+
+For controlled Pi runs, the execution host can set
+`NOMI_IDEA_PIPELINE_PI_NO_EXTENSIONS=1` to pass `--no-extensions` for that
+invocation. This avoids loading optional user extensions during an integration
+check; the default continues to use the local Pi configuration. It does not
+change Pi's credential storage requirements. Existing CLI credentials and
+runtime state must be accessible to the process that executes the stage.
 
 For a generic CLI, set `NOMI_IDEA_PIPELINE_CLI_AGENTS` on its execution host to
 JSON such as this. The executable and flags are examples for a consumer-owned

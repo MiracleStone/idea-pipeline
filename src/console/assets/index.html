@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Workflow 执行控制台</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main id="workflow-console" aria-label="Workflow 执行控制台">
+    <header class="top">
+      <div><span class="brand">Nomi / Workflows</span><h1 id="run-title">Workflow 执行控制台</h1></div>
+      <span class="read-only">Workflow 控制台</span>
+    </header>
+    <div class="context"><span id="run-identity">等待运行数据</span><span id="run-progress"></span><span id="run-status"></span></div>
+    <p id="connection" class="connection" role="status" aria-live="polite">正在连接本机控制台…</p>
+    <p id="planning-notice" class="muted planning-notice" hidden></p>
+    <div id="workflow-gate" class="workflow-gate" hidden><span>Workflow 已生成，等待你审阅并明确批准执行。</span><button type="button" data-view="source">审阅 Workflow</button></div>
+    <nav class="global-tabs" role="tablist" aria-label="运行视图">
+      <button type="button" id="tab-workspace" role="tab" aria-controls="panel-workspace" aria-selected="true" data-view="workspace">Agent 工作区</button>
+      <button type="button" id="tab-graph" role="tab" aria-controls="panel-graph" aria-selected="false" data-view="graph">依赖图</button>
+      <button type="button" id="tab-timeline" role="tab" aria-controls="panel-timeline" aria-selected="false" data-view="timeline">时间线</button>
+      <button type="button" id="tab-messages" role="tab" aria-controls="panel-messages" aria-selected="false" data-view="messages">协作消息</button>
+      <button type="button" id="tab-source" role="tab" aria-controls="panel-source" aria-selected="false" data-view="source">Workflow 源文件</button>
+    </nav>
+    <section id="panel-workspace" class="workspace" role="tabpanel" aria-labelledby="tab-workspace">
+      <nav id="agents" class="agents" aria-label="任务 Agent"></nav>
+      <section id="node-output" class="node-output" aria-label="所选任务的对话与轨迹">
+        <div class="output-head">
+          <div><h2 id="node-title">选择任务</h2><p id="node-meta" class="muted"></p></div>
+          <label id="attempt-label" hidden>查看尝试 <select id="attempt-select" aria-label="查看执行尝试"></select></label>
+        </div>
+        <p id="node-state" class="muted"></p>
+        <div class="local-tabs" role="tablist" aria-label="Agent 输出视图">
+          <button type="button" id="tab-conversation" role="tab" aria-controls="output-conversation" aria-selected="true" data-output-view="conversation">对话</button>
+          <button type="button" id="tab-trace" role="tab" aria-controls="output-trace" aria-selected="false" data-output-view="trace">轨迹</button>
+        </div>
+        <section id="output-conversation" class="conversation" role="tabpanel" aria-labelledby="tab-conversation">
+          <div id="task-prompt" class="task-prompt" hidden><span class="speaker">任务</span><p id="task-text"></p></div>
+          <div id="conversation-list" role="log" aria-label="Agent 对话" aria-live="polite" aria-relevant="additions"></div>
+          <p id="conversation-empty" class="empty">等待任务记录。</p>
+        </section>
+        <section id="output-trace" role="tabpanel" aria-labelledby="tab-trace" hidden>
+          <p id="trace-count" class="muted"></p>
+          <div id="trace-tools" class="trace-tools"></div>
+          <div id="trace-readable" class="trace-readable"></div>
+          <details id="raw-trace" class="raw-trace"><summary>原始事件与传输数据 <span>用于诊断，保留完整原文</span></summary><div id="trace-list"></div></details>
+          <p id="trace-empty" class="empty">等待任务记录。</p>
+        </section>
+        <p id="output-status" class="receiving" role="status" aria-live="polite"></p>
+        <button type="button" id="jump-latest" class="jump-latest" hidden>跳到最新输出 ↓</button>
+      </section>
+    </section>
+    <section id="panel-graph" class="content" role="tabpanel" aria-labelledby="tab-graph" hidden>
+      <div class="panel-label">任务依赖 <span>点击节点进入 Agent 对话</span></div>
+      <div id="graph" class="graph"><svg id="graph-edges" aria-hidden="true"></svg><div id="graph-nodes" class="graph-nodes"></div></div>
+      <p id="graph-empty" class="empty">尚无任务计划。</p>
+    </section>
+    <section id="panel-timeline" class="content" role="tabpanel" aria-labelledby="tab-timeline" hidden>
+      <div class="panel-label">任务生命周期 <span>节点启动记录，不等于 Agent 进程启动</span></div>
+      <div id="timeline"></div>
+      <details class="run-events"><summary>查看完整运行事件</summary><div id="lifecycle-events"></div></details>
+    </section>
+    <section id="panel-messages" class="content" role="tabpanel" aria-labelledby="tab-messages" hidden>
+      <div class="panel-label">中央调度器消息 <span>发送者 → 接收者</span></div>
+      <div id="messages"></div><p id="messages-empty" class="empty">尚无协作消息记录。</p>
+    </section>
+    <section id="panel-source" class="content workflow-source" role="tabpanel" aria-labelledby="tab-source" hidden>
+      <div class="source-toolbar"><label>源文件 <select id="workflow-file" aria-label="选择 Workflow 源文件"></select></label><div class="source-actions"><button type="button" id="workflow-refresh">重新读取</button><button type="button" id="workflow-download" disabled>保存到文件</button><button type="button" id="workflow-save" disabled>验证并保存修改</button></div></div>
+      <p id="workflow-source-meta" class="muted"></p>
+      <label class="source-label" for="workflow-yaml">Workflow YAML</label><textarea id="workflow-yaml" spellcheck="false" aria-describedby="workflow-source-meta" readonly></textarea>
+      <p id="workflow-source-status" role="status" aria-live="polite" class="muted">选择源文件视图后读取。</p>
+      <div id="workflow-approval" class="workflow-approval" hidden><label><input type="checkbox" id="workflow-consent">我已审阅当前保存版本，明确批准开始执行。</label><button type="button" id="workflow-approve" disabled>批准此版本并开始执行</button></div>
+      <section id="workflow-retrospective" class="workflow-retrospective" hidden><h2>本次执行复盘</h2><div id="workflow-retrospective-body"></div></section>
+    </section>
+    <footer><span id="footer-identity"></span><span>运行记录与源文件 · 执行审批按保存版本生效</span></footer>
+  </main>
+</body>
+</html>

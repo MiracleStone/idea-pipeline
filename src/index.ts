@@ -1,4 +1,18 @@
 export { runCli } from './cli';
+export { startWorkflowConsole, type WorkflowConsoleOptions, type WorkflowConsole } from './console/server';
+export { createWorkflowMiniApp, runWorkflowMiniAppStdio, renderWorkflowMiniAppHtml, WORKFLOW_MINI_APP_URI, type WorkflowMiniAppOptions } from './console/miniApp';
+export { readConsoleRun, readConsoleNodeOutput, type ConsoleSnapshot } from './console/readRun';
+export { createConversationProjector, type ConversationItem } from './observability/conversationProjection';
+export { createNodeOutputJournal, readNodeOutput, type NodeOutputPage, type NodeOutputEntry, type NodeOutputJournal } from './observability/nodeOutput';
+export { createGoalPlanningOutput, readGoalPlanningRecord, readGoalPlanningOutput, type GoalPlanningRecord } from './observability/goalPlanningOutput';
+export { readGoalNodeOutput, readGoalNodeArtifact, type GoalNodeOutputOptions, type GoalNodeOutputView, type GoalNodeOutputAttempt } from './observability/goalNodeOutput';
+export { runGoal, type RunGoalOptions, type GoalResult } from './goal/runGoal';
+export { createWorkflowReview, readWorkflowReview, saveWorkflowReview, approveWorkflowReview, waitForWorkflowApproval, claimWorkflowExecution, finishWorkflowReview, compileReviewedGoalWorkflow, type WorkflowReview } from './goal/workflowReview';
+export { loadReusableWorkflows, compileReusableWorkflow, reviewReusableWorkflow, composeReusableWorkflows, type ReusableWorkflowSource } from './goal/reuseWorkflow';
+export { parseGoalConfiguration, type GoalConfiguration, type GoalAgentProfile } from './goal/configuration';
+export { validateGoalWorkflow } from './goal/validateGoalWorkflow';
+export { createCoordinatedAgentCapability, type CoordinatedAgentCapabilityOptions } from './goal/agentCapability';
+export { createCentralScheduler, type CentralScheduler, type AgentSession, type CentralMessage, type CentralTaskState } from './coordination/centralScheduler';
 export { getAgent } from './cli/run';
 export { buildCodexArgs } from './adapters/codex';
 export { runStage, type StageContext, type StageName } from './stageRunner';
@@ -9,7 +23,7 @@ export type {
   StartResult,
 } from './cli/startIdea';
 export { parseIdea, serializeIdea, type ParsedIdea } from './schema/ideaSchema';
-export type { AgentAdapter, AgentRunInput, AgentRunResult, AgentStage, AgentProgressEvent, AgentTokenUsage, CodeAgentId, BuiltinCodeAgentId, PipelineAgentId, AgentSelection } from './agentAdapter';
+export type { AgentAdapter, AgentRunInput, AgentRunResult, AgentStage, AgentProgressEvent, AgentOutputChunk, AgentTokenUsage, CodeAgentId, BuiltinCodeAgentId, PipelineAgentId, AgentSelection } from './agentAdapter';
 export { isCodeAgentId, isPipelineAgentId, validateAgentSelection } from './agentAdapter';
 export { getLocalAgent, resolveLocalAgentLaunch } from './adapters/local';
 export { createCliAgentAdapter, parseCliAgentConfiguration, configuredCliAgents, type CliAgentDefinition } from './adapters/cliAgent';

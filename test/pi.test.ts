@@ -24,7 +24,7 @@ function installFakeEntry(t: TestContext): string {
 function assistant(stopReason = 'stop', usage: Record<string, number> = { input: 3, output: 2 }): Record<string, unknown> {
   return { role: 'assistant', content: [{ type: 'text', text: 'Done 雪\u2028still one event' }], stopReason, usage };
 }
-function fixture(t: TestContext, events: unknown[], exitCode = 0) {
+function fixture(t: TestContext, events: unknown[], exitCode = 0, stderr = 'diagnostic, not failure') {
   const child = new childProcess.ChildProcess() as childProcess.ChildProcess & { stdin: PassThrough; stdout: PassThrough; stderr: PassThrough };
   Object.assign(child, { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
   let prompt = '';
@@ -34,7 +34,9 @@ function fixture(t: TestContext, events: unknown[], exitCode = 0) {
     setImmediate(() => {
       const bytes = Buffer.from(events.map(event => JSON.stringify(event)).join('\n') + '\n');
       for (let index = 0; index < bytes.length; index += 7) child.stdout!.write(bytes.subarray(index, index + 7));
-      child.stderr!.write('diagnostic, not failure'); child.stdout!.end(); child.stderr!.end(); child.emit('close', exitCode, null);
+      const diagnosticBytes = Buffer.from(stderr);
+      for (let index = 0; index < diagnosticBytes.length; index += 7) child.stderr!.write(diagnosticBytes.subarray(index, index + 7));
+      child.stdout!.end(); child.stderr!.end(); child.emit('close', exitCode, null);
     });
     return child;
   });
@@ -44,6 +46,15 @@ function fixture(t: TestContext, events: unknown[], exitCode = 0) {
 test('pi requests one-shot JSON with no saved session and provider-qualified model', () => {
   assert.deepEqual(buildPiArgs({ model: 'anthropic/claude-sonnet' }), ['--print', '--mode', 'json', '--no-session', '--model', 'anthropic/claude-sonnet']);
   assert.equal(buildPiArgs({}).includes('--model'), false);
+  assert.equal(buildPiArgs({ env: { NOMI_IDEA_PIPELINE_PI_NO_EXTENSIONS: '1' } }).includes('--no-extensions'), true);
+  assert.equal(buildPiArgs({ env: { NOMI_IDEA_PIPELINE_PI_NO_EXTENSIONS: '0' } }).includes('--no-extensions'), false);
+});
+
+test('pi exposes a real credential startup failure without mistaking ordinary stderr for failure', async t => {
+  fixture(t, [{ type: 'session', version: 3 }], 1, "Credential store read failed for openai-codex: EPERM: operation not permitted, mkdir 'auth.json.lock'\n");
+  const result = await piAdapter.run(input());
+  assert.equal(result.ok, false);
+  assert.match(result.summary, /Credential store read failed for openai-codex: EPERM/);
 });
 
 test('pi counts authoritative assistant messages once, never delta snapshots or agent_end repeats', async t => {
@@ -56,7 +67,7 @@ test('pi counts authoritative assistant messages once, never delta snapshots or 
     { type: 'agent_end', messages: [first, last], willRetry: false }, { type: 'agent_settled' }]);
   const logs: string[] = [];
   const result = await piAdapter.run(input({ log: line => logs.push(line) }));
-  assert.equal(result.ok, true); assert.equal(f.prompt(), input().prompt);
+  assert.equal(result.ok, true); assert(f.prompt().startsWith(input().prompt + '\n\n'));
   assert.deepEqual(result.usage, { inputTokens: 11, outputTokens: 7, cachedInputTokens: 1, reasoningOutputTokens: 3 });
   assert(logs.some(line => line.includes('Done 雪')));
   const call = f.spawn.mock.calls[0]!.arguments;

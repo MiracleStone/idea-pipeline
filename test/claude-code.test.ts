@@ -42,6 +42,7 @@ function fixture(t: TestContext, events: unknown[], exitCode = 0) {
 test('Claude Code argv is one-shot JSON, bounded tools, existing auth, and optional model', () => {
   const args = buildClaudeCodeArgs({ model: 'sonnet' });
   assert(args.includes('--print')); assert(args.includes('--no-session-persistence'));
+  assert(args.includes('--include-partial-messages'));
   assert.equal(args[args.indexOf('--output-format') + 1], 'stream-json');
   assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
   assert.equal(args[args.indexOf('--model') + 1], 'sonnet');

@@ -284,16 +284,27 @@ export function diffWorkspace(root: string, baseline: WorkspaceSnapshot, maxByte
 }
 
 /**
- * Validate every selected input before any write; unselected local files remain
+ * Validate every selected input before any write by default. Independent goal
+ * workers may check only changed input files; unchanged local files remain
  * untouched, and a new remote path colliding with one is a conflict. Roll back
  * only writes made by this operation if a filesystem write fails.
  */
-export function applyWorkspaceChanges(root: string, baseline: WorkspaceSnapshot, changes: WorkspaceChange[]): void {
+export function applyWorkspaceChanges(root: string, baseline: WorkspaceSnapshot, changes: WorkspaceChange[], options: { conflictScope?: 'all-inputs' | 'changed-files' } = {}): void {
   validateSnapshot(baseline);
   const directory = rootPath(root), initial = new Map(baseline.files.map(file => [file.path, file]));
   if (!Array.isArray(changes)) throw new Error('Invalid workspace changes');
+  if (options.conflictScope !== undefined && !['all-inputs', 'changed-files'].includes(options.conflictScope)) throw new Error('Invalid workspace conflict scope');
+  // Validate the change list before selecting baseline paths from untrusted data.
+  for (const change of changes) {
+    if (!change || typeof change !== 'object' || Array.isArray(change) || typeof change.path !== 'string'
+      || !(change.beforeHash === null || typeof change.beforeHash === 'string')
+      || !(change.file === null || (change.file && typeof change.file === 'object' && !Array.isArray(change.file)))) throw new Error('Invalid workspace change');
+    acceptedPath(change.path);
+  }
+  const changedPaths = new Set(changes.map(change => change.path));
   const git = process.platform === 'win32' ? gitFiles(directory) : null;
   for (const file of baseline.files) {
+    if (options.conflictScope === 'changed-files' && !changedPaths.has(file.path)) continue;
     assertExistingCase(directory, file.path);
     const absolute = destination(directory, file.path), stat = lstat(absolute);
     if (!stat?.isFile() || hash(fs.readFileSync(absolute)) !== file.hash

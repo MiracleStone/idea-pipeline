@@ -10,6 +10,8 @@
  */
 
 import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
+import { captureAgentOutput } from './outputCapture';
 
 import type { AgentAdapter, AgentRunInput, AgentRunResult } from '../agentAdapter';
 import { agentProcessSpawnOptions, controlAgentProcess } from './processControl';
@@ -30,6 +32,9 @@ export const copilotAdapter: AgentAdapter = {
       input.prompt,
       '--allow-all',     // = --allow-all-tools --allow-all-paths --allow-all-urls; pre-approves all tools for non-interactive mode
       '--no-auto-update',
+      '--no-ask-user',
+      '--output-format', 'json',
+      '--stream', 'on',
       '-s',
       '--no-color',
       ...(input.model ? ['--model', input.model] : []),
@@ -47,6 +52,7 @@ export const copilotAdapter: AgentAdapter = {
       shell: false,
     });
 
+    const capture = captureAgentOutput(child, input.onOutput);
     const control = controlAgentProcess(child, {
       signal: input.signal,
       timeoutMs: input.timeoutMs,
@@ -57,30 +63,44 @@ export const copilotAdapter: AgentAdapter = {
       },
     });
 
-    // Detect the actual model from copilot's early startup output (before any file edits).
-    // Matches known model families; copilot prints the model name before it starts working.
-    const MODEL_RE = /\b(gpt-[\w.]+|claude-[\w.-]+|gemini-[\w.-]+|o\d+(?:-[\w]+)?|mistral-[\w.-]+)\b/i;
-    let modelLogged = false;
-
-    const writeToLog = (chunk: Buffer) => {
-      for (const line of chunk.toString('utf8').split(/\r?\n/)) {
-        if (line.length === 0) continue;
-        input.log(`[copilot] ${line}`);
-        if (!modelLogged) {
-          const m = MODEL_RE.exec(line);
-          if (m) {
-            modelLogged = true;
-            input.log(`[copilot] actual-model=${m[1]}`);
-          }
+    let modelLogged = false, sessionError: string | undefined;
+    const readers = (['stdout', 'stderr'] as const).map(stream => {
+      const decoder = new StringDecoder('utf8');
+      let pending = '', ended = false;
+      const line = (text: string) => {
+        if (!text) return;
+        input.log(`[copilot] ${text}`);
+        if (stream !== 'stdout') return;
+        let event: unknown;
+        try { event = JSON.parse(text); } catch { return; } // Plain output remains permitted.
+        if (!event || typeof event !== 'object' || Array.isArray(event)) return;
+        const raw = event as Record<string, unknown>, data = raw.data;
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+        const payload = data as Record<string, unknown>;
+        if (!modelLogged && raw.type === 'session.tools_updated' && typeof payload.model === 'string' && payload.model.trim()) {
+          modelLogged = true;
+          input.log(`[copilot] actual-model=${payload.model}`);
         }
-      }
-    };
-    child.stdout?.on('data', writeToLog);
-    child.stderr?.on('data', writeToLog);
+        if (raw.type === 'session.error' && typeof payload.message === 'string' && payload.message.trim()) sessionError ??= payload.message;
+      };
+      const consume = (text: string) => {
+        pending += text;
+        let newline: number;
+        while ((newline = pending.indexOf('\n')) >= 0) {
+          line(pending.slice(0, newline).replace(/\r$/, '')); pending = pending.slice(newline + 1);
+        }
+      };
+      const finish = () => { if (!ended) { ended = true; consume(decoder.end()); if (pending) line(pending); pending = ''; } };
+      child[stream]?.on('data', (chunk: Buffer | string) => { if (!ended) consume(typeof chunk === 'string' ? chunk : decoder.write(chunk)); });
+      child[stream]?.once('end', finish);
+      return { finish };
+    });
 
     const exit = await control.closed;
-    const failure = exit.terminationError?.message
-      ?? (exit.stopReason === 'timeout' ? `timeout after ${input.timeoutMs}ms` : exit.stopReason);
+    for (const reader of readers) reader.finish();
+    const failure = capture.error?.message ?? exit.terminationError?.message
+      ?? (exit.stopReason === 'timeout' ? `timeout after ${input.timeoutMs}ms` : exit.stopReason)
+      ?? (exit.exitCode !== 0 ? sessionError : undefined);
     return {
       ok: exit.exitCode === 0 && !exit.spawnError && !failure,
       exitCode: exit.exitCode,

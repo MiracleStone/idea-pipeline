@@ -5,6 +5,7 @@
  * Protocol: https://code.claude.com/docs/en/headless
  */
 import { spawn } from 'node:child_process';
+import { captureAgentOutput } from './outputCapture';
 
 import type { AgentAdapter, AgentRunInput, AgentRunResult, AgentTokenUsage } from '../agentAdapter';
 import { oneLine, readCliJsonLines, resolveCliLaunch } from './cliTransport';
@@ -13,7 +14,7 @@ import { agentProcessSpawnOptions, controlAgentProcess } from './processControl'
 const TOOLS = 'Read,Edit,Write,Bash,Glob,Grep';
 
 export function buildClaudeCodeArgs(input: Pick<AgentRunInput, 'model'>): string[] {
-  return ['--print', '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
+  return ['--print', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--no-session-persistence',
     '--permission-mode', 'dontAsk', '--tools', TOOLS, '--allowedTools', TOOLS,
     ...(input.model ? ['--model', input.model] : [])];
 }
@@ -60,6 +61,7 @@ export const claudeCodeAdapter: AgentAdapter = {
     } catch (error) {
       return { ok: false, exitCode: null, durationMs: Date.now() - started, summary: `failed to spawn claude-code: ${oneLine((error as Error).message)}` };
     }
+    const capture = captureAgentOutput(child, input.onOutput);
     let result: Record<string, unknown> | undefined, streamError: string | undefined;
     const abort = new AbortController(), onAbort = () => abort.abort();
     input.signal?.addEventListener('abort', onAbort, { once: true });
@@ -107,7 +109,7 @@ export const claudeCodeAdapter: AgentAdapter = {
       && (!terminalReason || terminalReason === 'completed')
       && (!Array.isArray(result.permission_denials) || result.permission_denials.length === 0)
       && (!Array.isArray(result.errors) || result.errors.length === 0);
-    const failure = exit.terminationError?.message
+    const failure = capture.error?.message ?? exit.terminationError?.message
       ?? streamError ?? (exit.stopReason === 'timeout' ? `timeout after ${input.timeoutMs}ms` : exit.stopReason)
       ?? (completed ? undefined : terminalReason ?? String(result?.subtype ?? 'no result'));
     const usage = result ? usageFromResult(result) : undefined;

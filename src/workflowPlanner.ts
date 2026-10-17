@@ -64,6 +64,7 @@ export function createAgentWorkflowPlanner(options: AgentWorkflowPlannerOptions)
       fs.writeFileSync(path.join(workspace, 'request.json'), `${JSON.stringify(data, null, 2)}\n`, { flag: 'wx' });
       const result = await adapter.run({
         stage: 'planning',
+        isolatedWorkspace: true,
         prompt: planningPrompt(data), repoRoot: workspace, timeoutMs: options.timeoutMs,
         attempt: 1, signal, model, log: options.log ?? (() => {}), onProgress: options.onProgress,
       });

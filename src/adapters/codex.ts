@@ -10,6 +10,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { captureAgentOutput } from './outputCapture';
 import readline from 'node:readline';
 
 import type { AgentAdapter, AgentRunInput, AgentRunResult } from '../agentAdapter';
@@ -55,6 +56,10 @@ export function buildCodexArgs(
     '--cd',
     input.repoRoot,
     ...(input.isolatedWorkspace ? ['--skip-git-repo-check'] : []),
+    // Goal workers need the loopback coordinator; ordinary invocations retain
+    // the caller's network policy. This override applies only to this process.
+    ...(input.env?.NOMI_AGENT_COORDINATION === '1'
+      ? ['-c', 'sandbox_workspace_write.network_access=true'] : []),
     // This explicit smoke-test flag keeps custom provider configuration from
     // changing a subscription-authorized invocation into an API-key call.
     ...(input.env?.NOMI_IDEA_PIPELINE_SUBSCRIPTION_ONLY === '1'
@@ -94,6 +99,7 @@ export const codexAdapter: AgentAdapter = {
       shell: false,
     });
 
+    const capture = captureAgentOutput(child, input.onOutput);
     let turnCompleted = false;
     let terminalError: string | null = null;
     let reportedUsage: AgentRunResult['usage'];
@@ -198,7 +204,7 @@ export const codexAdapter: AgentAdapter = {
     child.stdin?.end(input.prompt);
     const exit = await control.closed;
     output.close();
-    const failure = exit.terminationError?.message
+    const failure = capture.error?.message ?? exit.terminationError?.message
       ?? (exit.stopReason === 'timeout' ? `timeout after ${input.timeoutMs}ms` : exit.stopReason)
       ?? terminalError;
     const ok = exit.exitCode === 0 && turnCompleted && failure == null && !exit.spawnError;

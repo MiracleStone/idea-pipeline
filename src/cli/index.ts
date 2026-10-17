@@ -6,8 +6,16 @@ import { runCleanupCli } from './cleanupWorktree';
 import { runRemoteAgentStdio } from '../remote/stdio';
 import { runRemoteCommandHelper } from '../remote/linkHelper';
 import { runWorkflowRunCli } from './workflowRun';
+import { runGoalCli } from './goalRun';
+import { runGoalOutputCli } from './goalOutput';
+import { runWorkflowViewCli } from './workflowView';
+import { runWorkflowMiniAppCli } from './workflowMiniApp';
 
 export async function runCli(argv: string[]): Promise<number> {
+  if (['workflow', 'goal'].includes(argv[0] ?? '') && argv[1] === 'mini-app') return runWorkflowMiniAppCli(argv.slice(2));
+  if (['workflow', 'goal'].includes(argv[0] ?? '') && argv[1] === 'view') return runWorkflowViewCli(argv.slice(2));
+  if (argv[0] === 'goal' && argv[1] === 'output') return runGoalOutputCli(argv.slice(2));
+  if (argv[0] === 'goal') return runGoalCli(argv.slice(1));
   if (argv[0] === 'workflow') return runWorkflowRunCli(argv.slice(1));
   if (argv[0] === 'remote-helper') {
     const values: Record<string, string> = {};

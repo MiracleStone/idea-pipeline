@@ -32,6 +32,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { captureAgentOutput } from './outputCapture';
 import readline from 'node:readline';
 
 import type { AgentAdapter, AgentRunInput, AgentRunResult } from '../agentAdapter';
@@ -172,6 +173,7 @@ export const opencodeAdapter: AgentAdapter = {
       child.stdin?.end(input.prompt, 'utf8');
     });
 
+    const capture = captureAgentOutput(child, input.onOutput);
     const control = controlAgentProcess(child, {
       signal: input.signal,
       timeoutMs: input.timeoutMs,
@@ -313,7 +315,7 @@ export const opencodeAdapter: AgentAdapter = {
         summary: `failed to spawn opencode: ${exit.spawnError.message}`,
       };
     }
-    const failure = exit.terminationError?.message
+    const failure = capture.error?.message ?? exit.terminationError?.message
       ?? (exit.stopReason === 'timeout' ? `timeout after ${input.timeoutMs}ms` : exit.stopReason)
       ?? firstErrorMessage
       ?? (lastStepReason === 'stop' ? undefined : 'missing successful terminal step');

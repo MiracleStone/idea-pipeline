@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { stringify } from 'yaml';
+import { FileWorkflowStore } from '@nomi-ai/workflow/node';
+import { approveWorkflowReview, readWorkflowReview, saveWorkflowReview } from '../src/goal/workflowReview';
 
 import { parseWorkflowRunConfiguration, runWorkflowFile, runWorkflowRunCli } from '../src/cli/workflowRun';
 
@@ -78,4 +80,43 @@ test('workflow command-line parser rejects missing, repeated and unknown options
   await assert.rejects(runWorkflowRunCli(['run', 'a.yaml']), /requires --config/);
   await assert.rejects(runWorkflowRunCli(['run', 'a.yaml', '--config', 'a.json', '--config', 'b.json']), /Invalid/);
   await assert.rejects(runWorkflowRunCli(['run', 'a.yaml', '--shell', 'powershell']), /Invalid/);
+});
+
+test('workflow approval blocks actual local commands and executes only the explicitly approved edited source', async t => {
+  const f = setup(t), marker = path.join(f.root, 'executed.txt');
+  const yaml = (value: string) => workflow({ inputs: { command: { value: process.execPath }, args: { value: ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)},${JSON.stringify(value)});process.stdout.write(${JSON.stringify(value)})`] } } });
+  fs.writeFileSync(f.yaml, yaml('original'));
+  let ready!: () => void;
+  const waiting = new Promise<void>(resolve => { ready = resolve; });
+  let compile!: (yaml: string) => Promise<import('@nomi-ai/workflow').WorkflowPlan>;
+  const running = runWorkflowFile({ ...f.options, workflowNeedApproval: true, onWorkflowReady: context => { compile = context.compile; ready(); } });
+  await waiting;
+  const store = new FileWorkflowStore(f.store), initial = (await readWorkflowReview(store, f.options.runId))!;
+  assert.equal(fs.existsSync(marker), false);
+  const edited = await saveWorkflowReview({ store, runId: f.options.runId, expectedRevision: initial.revision, yaml: yaml('approved edit'), compile });
+  assert.equal(fs.existsSync(marker), false);
+  await approveWorkflowReview({ store, runId: f.options.runId, expectedRevision: edited.revision, sourceHash: edited.sourceHash, planHash: edited.plan.hash });
+  const result = await running;
+  assert.deepEqual(result.output, { stdout: 'approved edit' });
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'approved edit');
+  assert.equal(fs.readFileSync(f.yaml, 'utf8'), yaml('original'), 'original reusable file is preserved');
+  const resumed = await runWorkflowFile({ ...f.options, resume: true });
+  assert.equal(resumed.status, 'succeeded');
+  assert.deepEqual(resumed.output, { stdout: 'approved edit' });
+});
+
+test('an interrupted approval wait remains gated on resume even when the flag is omitted', async t => {
+  const f = setup(t), marker = path.join(f.root, 'executed.txt');
+  fs.writeFileSync(f.yaml, workflow({ inputs: { command: { value: process.execPath }, args: { value: ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)},'ran');console.log('ran')`] } } }));
+  const first = new AbortController();
+  await assert.rejects(runWorkflowFile({ ...f.options, workflowNeedApproval: true, signal: first.signal, onWorkflowReady: () => { first.abort(new Error('Pause awaiting review')); } }), /Pause awaiting review/);
+  assert.equal(fs.existsSync(marker), false);
+  const store = new FileWorkflowStore(f.store);
+  const result = await runWorkflowFile({ ...f.options, resume: true, onWorkflowReady: async ({ review }) => {
+    assert.equal(review.approvalRequired, true);
+    assert.equal(fs.existsSync(marker), false);
+    await approveWorkflowReview({ store, runId: f.options.runId, expectedRevision: review.revision, sourceHash: review.sourceHash, planHash: review.plan.hash });
+  } });
+  assert.equal(result.status, 'succeeded');
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'ran');
 });

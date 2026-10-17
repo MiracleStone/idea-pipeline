@@ -5,13 +5,18 @@
  * Protocol: https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/json.md
  */
 import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
+import { captureAgentOutput } from './outputCapture';
+import { piShellGuidance } from './shellGuidance';
 
 import type { AgentAdapter, AgentRunInput, AgentRunResult, AgentTokenUsage } from '../agentAdapter';
 import { oneLine, readCliJsonLines, resolveCliLaunch } from './cliTransport';
 import { agentProcessSpawnOptions, controlAgentProcess } from './processControl';
 
-export function buildPiArgs(input: Pick<AgentRunInput, 'model'>): string[] {
-  return ['--print', '--mode', 'json', '--no-session', ...(input.model ? ['--model', input.model] : [])];
+export function buildPiArgs(input: Pick<AgentRunInput, 'model' | 'env'>): string[] {
+  return ['--print', '--mode', 'json', '--no-session',
+    ...(input.env?.NOMI_IDEA_PIPELINE_PI_NO_EXTENSIONS === '1' ? ['--no-extensions'] : []),
+    ...(input.model ? ['--model', input.model] : [])];
 }
 
 interface PiMessage {
@@ -28,7 +33,8 @@ export const piAdapter: AgentAdapter = {
     const started = Date.now();
     if (input.signal?.aborted) return { ok: false, exitCode: null, durationMs: Date.now() - started, summary: 'pi cancelled before spawn' };
     const env = { ...process.env, ...input.env, FORCE_COLOR: '0', NO_COLOR: '1', CI: '1' };
-    input.log(`[pi] spawning print JSON mode (prompt ${input.prompt.length} chars, model=${input.model ?? 'auto'})`);
+    const prompt = `${input.prompt}\n\n${piShellGuidance()}`;
+    input.log(`[pi] spawning print JSON mode (prompt ${prompt.length} chars, model=${input.model ?? 'auto'})`);
     let child;
     try {
       const launch = resolveCliLaunch('pi', ['@earendil-works/pi-coding-agent', '@mariozechner/pi-coding-agent'], env);
@@ -38,7 +44,8 @@ export const piAdapter: AgentAdapter = {
     } catch (error) {
       return { ok: false, exitCode: null, durationMs: Date.now() - started, summary: `failed to spawn pi: ${oneLine((error as Error).message)}` };
     }
-    let lastAssistant: PiMessage | undefined, ended = false, willRetry = false, streamError: string | undefined;
+    const capture = captureAgentOutput(child, input.onOutput);
+    let lastAssistant: PiMessage | undefined, ended = false, willRetry = false, streamError: string | undefined, credentialError: string | undefined;
     const usage: AgentTokenUsage = {};
     const abort = new AbortController(), onAbort = () => abort.abort();
     input.signal?.addEventListener('abort', onAbort, { once: true });
@@ -77,21 +84,34 @@ export const piAdapter: AgentAdapter = {
         default: input.log(`[pi] event=${String(event.type ?? 'unknown')}`);
       }
     }, message => { streamError ??= message; input.log(`[pi] ERROR: ${message}`); abort.abort(); });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      const text = oneLine(chunk.toString('utf8'));
+    const stderrDecoder = new StringDecoder('utf8');
+    let stderrPending = '';
+    const stderrLine = (line: string) => {
+      const text = oneLine(line);
+      if (text.startsWith('Credential store read failed for ')) credentialError ??= text;
       if (text) input.log(`[pi] ${text}`);
+    };
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderrPending += stderrDecoder.write(chunk);
+      let newline: number;
+      while ((newline = stderrPending.indexOf('\n')) >= 0) {
+        stderrLine(stderrPending.slice(0, newline));
+        stderrPending = stderrPending.slice(newline + 1);
+      }
     });
     child.stdin?.on('error', error => { streamError ??= `stdin error: ${error.message}`; abort.abort(); });
-    child.stdin?.end(input.prompt, 'utf8');
+    child.stdin?.end(prompt, 'utf8');
     const exit = await control.closed;
     input.signal?.removeEventListener('abort', onAbort);
     output.finish();
+    stderrPending += stderrDecoder.end();
+    if (stderrPending) stderrLine(stderrPending);
     // JSON-mode Pi can exit 0 after an assistant error; agent_end can also be
     // followed by automatic work. Evaluate the final message only after close.
     const completed = ended && !willRetry && lastAssistant?.stopReason === 'stop';
-    const failure = exit.terminationError?.message
+    const failure = capture.error?.message ?? exit.terminationError?.message
       ?? streamError ?? (exit.stopReason === 'timeout' ? `timeout after ${input.timeoutMs}ms` : exit.stopReason)
-      ?? (completed ? undefined : lastAssistant?.errorMessage ?? `incomplete agent run (stop=${lastAssistant?.stopReason ?? 'unknown'})`);
+      ?? (completed ? undefined : lastAssistant?.errorMessage ?? credentialError ?? `incomplete agent run (stop=${lastAssistant?.stopReason ?? 'unknown'})`);
     const ok = exit.exitCode === 0 && !exit.spawnError && !failure && completed;
     return { ok, exitCode: exit.exitCode, durationMs: Date.now() - started,
       summary: exit.spawnError ? `failed to spawn pi: ${oneLine(exit.spawnError.message)}`

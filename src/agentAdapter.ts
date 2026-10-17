@@ -64,6 +64,8 @@ export interface AgentProgressEvent {
 }
 
 export interface AgentRunInput {
+  /** Complete CLI stdout/stderr text in observed chunk order, independent of summary logs. */
+  onOutput?: (event: AgentOutputChunk) => void;
   /** Full prompt text, already composed (base + idea + previous failure). */
   prompt: string;
   /** Repo root — the agent's cwd. */
@@ -86,6 +88,11 @@ export interface AgentRunInput {
   onProgress?: (event: AgentProgressEvent) => void;
   /** Remote snapshots have no Git administrative directory. */
   isolatedWorkspace?: boolean;
+}
+
+export interface AgentOutputChunk {
+  stream: 'stdout' | 'stderr';
+  text: string;
 }
 
 export interface AgentRunResult {
